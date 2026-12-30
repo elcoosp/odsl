@@ -11,8 +11,6 @@
 //! scheme (`sqlite://`, `postgres://`, `mongodb://`) and returns a boxed
 //! [`SchemaAdapter`].
 
-#![allow(clippy::result_large_err)]
-
 pub mod error;
 pub mod introspect;
 pub mod migrate;
