@@ -6,6 +6,7 @@ version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 odsl-core.workspace = true
@@ -27,3 +28,6 @@ odsl-migrator.workspace = true
 odsl-parser.workspace = true
 testcontainers = { workspace = true }
 testcontainers-modules = { workspace = true }
+
+[lints]
+workspace = true
