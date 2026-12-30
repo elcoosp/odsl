@@ -82,8 +82,6 @@ impl Target {
         )
     }
 }
-
-#[allow(clippy::should_implement_trait)]
 impl FromStr for Target {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
