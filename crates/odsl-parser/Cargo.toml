@@ -6,6 +6,7 @@ version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 odsl-core.workspace = true
@@ -19,3 +20,6 @@ thiserror.workspace = true
 insta.workspace = true
 proptest.workspace = true
 criterion.workspace = true
+
+[lints]
+workspace = true
