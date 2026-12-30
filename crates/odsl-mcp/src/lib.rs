@@ -17,8 +17,6 @@
 //! Every tool takes a `path` argument (an `.odsl` file) and returns JSON the
 //! agent can reason about directly.
 
-#![allow(clippy::result_large_err)]
-
 use odsl_core::Target;
 use odsl_core::validator::CodeRenderer;
 use odsl_parser::parse;
