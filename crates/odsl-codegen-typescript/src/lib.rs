@@ -5,8 +5,6 @@
 //! is produced by string assembly over the typed [`Ast`] (no `syn` needed for
 //! TS), deterministic and model-sorted, so it round-trips cleanly.
 
-#![allow(clippy::result_large_err)]
-
 use odsl_core::Target;
 use odsl_core::ast::{Ast, Field, Model, View};
 use odsl_core::errors::OdslError;
