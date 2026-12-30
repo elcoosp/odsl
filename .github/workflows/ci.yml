@@ -32,7 +32,7 @@ jobs:
       - run: cargo fmt --all -- --check
 
   clippy:
-    name: Lint (cargo clippy -D warnings)
+    name: Lint (cargo clippy, pedantic, -D warnings)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,7 +40,10 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Pedantic is enabled per-member in the root [workspace.lints.clippy]
+      # table (see the rationale comment there); this gate denies everything
+      # that still warns.
+      - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
   build:
     name: Build (all targets)
@@ -52,16 +55,22 @@ jobs:
       - run: cargo build --workspace --all-targets
 
   test:
-    name: Unit & snapshot tests
+    name: Unit, snapshot & integration tests
     runs-on: ubuntu-latest
     needs: [fmt, clippy]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      # `--lib` runs every crate's unit tests, including the insta codegen
-      # snapshot assertions (e.g. odsl-codegen-seaorm). No live database needed.
-      - run: cargo test --workspace --lib
+      # live_sqlite drives the SQLite adapter through the real `sqlite3` CLI
+      # (the same tool `odsl migrate test` shells out to).
+      - run: sudo apt-get update && sudo apt-get install -y sqlite3
+      # Full suite (unit + tests/ directories), not just `--lib`: this is what
+      # actually runs the parser integration suite, the fuzz-regression corpus
+      # replay (see fuzz/README.md) and the odsl-cli end-to-end tests. The
+      # Postgres/Mongo container tests self-skip without Docker; they run in
+      # the `integration` job below.
+      - run: cargo test --workspace
 
   integration:
     name: Adapter integration (Postgres + Mongo via testcontainers)
@@ -133,6 +142,34 @@ jobs:
             python3 -m json.tool "$f" > /dev/null || { echo "::error::invalid JSON: $f"; exit 1; }
           done
 
+  extension:
+    name: VS Code extension (compile + tests + real stdio smoke)
+    runs-on: ubuntu-latest
+    needs: [build]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compile the extension (tsc)
+        run: |
+          cd editors/vscode-odsl
+          npm ci
+          npm run compile
+      - name: Unit-test the server bootstrap logic
+        run: cd editors/vscode-odsl && npm test
+      # The extension's whole job is to spawn `odsl lsp`; drive a real
+      # compiled binary over stdio JSON-RPC (initialize → diagnostics →
+      # formatting → shutdown) so the wire contract can't drift silently.
+      - name: Smoke-test the real `odsl lsp` stdio session
+        run: |
+          cargo build -p odsl-cli
+          cd editors/vscode-odsl
+          ODSL_BIN="$(git rev-parse --show-toplevel)/target/debug/odsl" \
+            node --test tests/stdio-smoke.test.mjs
+
   audit:
     name: Dependency audit (cargo audit / RUSTSEC)
     runs-on: ubuntu-latest
@@ -151,13 +188,13 @@ jobs:
     name: CI gate
     runs-on: ubuntu-latest
     if: always()
-    needs: [fmt, clippy, build, test, integration, bench, fuzz, docs, audit]
+    needs: [fmt, clippy, build, test, integration, bench, fuzz, docs, audit, extension]
     steps:
       - name: Fail if any required job failed
         run: |
           echo "fmt=${{ needs.fmt.result }} clippy=${{ needs.clippy.result }} build=${{ needs.build.result }}"
           echo "test=${{ needs.test.result }} integration=${{ needs.integration.result }} bench=${{ needs.bench.result }}"
-          echo "fuzz=${{ needs.fuzz.result }} docs=${{ needs.docs.result }} audit=${{ needs.audit.result }}"
+          echo "fuzz=${{ needs.fuzz.result }} docs=${{ needs.docs.result }} audit=${{ needs.audit.result }} extension=${{ needs.extension.result }}"
           if [ "${{ needs.fmt.result }}" != "success" ] || \
              [ "${{ needs.clippy.result }}" != "success" ] || \
              [ "${{ needs.build.result }}" != "success" ] || \
@@ -166,7 +203,8 @@ jobs:
              [ "${{ needs.bench.result }}" != "success" ] || \
              [ "${{ needs.fuzz.result }}" != "success" ] || \
              [ "${{ needs.docs.result }}" != "success" ] || \
-             [ "${{ needs.audit.result }}" != "success" ]; then
+             [ "${{ needs.audit.result }}" != "success" ] || \
+             [ "${{ needs.extension.result }}" != "success" ]; then
             echo "::error::One or more CI jobs failed"
             exit 1
           fi
