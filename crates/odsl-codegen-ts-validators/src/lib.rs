@@ -9,8 +9,6 @@
 //! The three flavours are thin layers over the identical field metadata, so
 //! they are emitted by one crate with a shared field-mapping core.
 
-#![allow(clippy::result_large_err)]
-
 use odsl_core::Target;
 use odsl_core::ast::{Ast, Field, Model};
 use odsl_core::errors::OdslError;
