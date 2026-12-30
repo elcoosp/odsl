@@ -5,8 +5,6 @@
 //! the `Model` struct. Output is built from a real [`syn::File`] so it is
 //! always valid Rust.
 
-#![allow(clippy::result_large_err)]
-
 use odsl_codegen::format_tokens;
 use odsl_core::Target;
 use odsl_core::ast::{Ast, Field, Model};
