@@ -9,8 +9,6 @@
 //! becomes `deprecated: true`; `-check`/`-uniq`/`-default` are preserved as
 //! `x-odsl-*` extension keywords.
 
-#![allow(clippy::result_large_err)]
-
 use odsl_core::Target;
 use odsl_core::ast::{Ast, LockField, LockModel};
 use odsl_core::errors::OdslError;
