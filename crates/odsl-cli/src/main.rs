@@ -13,8 +13,6 @@
 //! [`convert`], [`migrate`], [`quality`], [`scaffold`] and the shared
 //! [`project`] helpers.
 
-#![allow(clippy::result_large_err)]
-
 mod build;
 mod convert;
 mod migrate;
