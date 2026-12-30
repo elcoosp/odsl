@@ -12,8 +12,6 @@
 //! (e.g. `@updatedAt`, `@map`) are preserved as `///` comments so no intent is
 //! silently lost.
 
-#![allow(clippy::result_large_err)]
-
 use odsl_core::ast::{Ast, Field, Model};
 use odsl_core::errors::OdslError;
 use odsl_core::formatter::format_ast;
