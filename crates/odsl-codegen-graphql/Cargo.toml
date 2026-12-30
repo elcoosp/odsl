@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 authors.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 odsl-core = { workspace = true }
@@ -14,3 +15,6 @@ serde = { workspace = true }
 [dev-dependencies]
 odsl-core = { workspace = true }
 odsl-parser = { workspace = true }
+
+[lints]
+workspace = true
