@@ -115,6 +115,10 @@ odsl lsp
 odsl mcp
 ```
 
+The [VS Code extension](editors/vscode-odsl/) spawns `odsl lsp` automatically:
+diagnostics, hover (Rust type + SQL column), go-to-definition and format (the
+`odsl fmt` canonical layout) in every `.odsl` window.
+
 > [!NOTE]
 > `migrate create` renders the schema diff into timestamped `.sql` files (with `up`/`down` sections) or a full `sea-orm-migration` crate using pure SeaQuery builders. Re-running `migrate up` is a no-op once the lockfile matches the schema.
 
