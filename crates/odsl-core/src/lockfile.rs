@@ -63,7 +63,6 @@ impl Lockfile {
     }
 
     /// Parse a lockfile from JSON text.
-    #[allow(clippy::should_implement_trait)]
     pub fn from_str(text: &str) -> Result<Self, OdslError> {
         Ok(serde_json::from_str(text)?)
     }
