@@ -12,3 +12,8 @@
 # Ship handoff artifacts (validated by `ship validate`, not committed)
 /ship.toml
 /.github/pr-body.md
+
+# VS Code extension build artifacts
+node_modules/
+editors/vscode-odsl/out/
+*.vsix
