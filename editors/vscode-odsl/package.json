@@ -1,8 +1,8 @@
 {
   "name": "odsl-vscode",
   "displayName": "ODSL - Open Schema Definition Language",
-  "description": "Syntax highlighting for ODSL schema files (.odsl): models, fields, intent flags, views, config blocks and seeds.",
-  "version": "0.1.0",
+  "description": "Syntax highlighting and language-server features for ODSL schema files (.odsl): diagnostics, hover, go-to-definition and formatting via the odsl CLI.",
+  "version": "0.2.0",
   "publisher": "elcoosp",
   "license": "MIT OR Apache-2.0",
   "repository": {
@@ -10,7 +10,7 @@
     "url": "https://github.com/elcoosp/odsl"
   },
   "engines": {
-    "vscode": "^1.80.0"
+    "vscode": "^1.91.0"
   },
   "categories": [
     "Programming Languages"
@@ -22,6 +22,10 @@
     "seaorm",
     "mongodb"
   ],
+  "activationEvents": [
+    "onLanguage:odsl"
+  ],
+  "main": "./out/extension.js",
   "contributes": {
     "languages": [
       {
@@ -42,6 +46,39 @@
         "scopeName": "source.odsl",
         "path": "./syntaxes/odsl.tmLanguage.json"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "ODSL",
+      "properties": {
+        "odsl.server.path": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Path to the `odsl` CLI used to start the language server (`odsl lsp`). Empty: use `odsl` from PATH. A relative path is resolved against the workspace root, so a project can pin its own server build (e.g. `bin/odsl`)."
+        },
+        "odsl.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Trace the communication between VS Code and the ODSL language server."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "test": "node --test tests/*.test.mjs",
+    "vscode:prepublish": "npm run compile"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^12.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/vscode": "^1.91.0",
+    "typescript": "~5.9.3"
   }
 }
