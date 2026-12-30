@@ -6,8 +6,6 @@
 //! annotations are preserved. Output is deterministic (sorted keys via
 //! `serde_json::to_string_pretty`).
 
-#![allow(clippy::result_large_err)]
-
 use odsl_core::Target;
 use odsl_core::ast::{Ast, Field, Model};
 use odsl_core::errors::OdslError;
