@@ -5,8 +5,6 @@
 //! runs type inference so the returned AST is ready for the validator or
 //! renderers (REQ-FUNC-002).
 
-#![allow(clippy::result_large_err)]
-
 pub mod infer;
 
 use infer::infer_field_type;
