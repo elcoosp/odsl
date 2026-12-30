@@ -5,8 +5,6 @@
 //! type references), nullability/optionality preserved, and PK/uniqueness
 //! surfaced as directives. Output is deterministic and model-sorted.
 
-#![allow(clippy::result_large_err)]
-
 use odsl_core::Target;
 use odsl_core::ast::{Ast, Field, Model};
 use odsl_core::errors::OdslError;
