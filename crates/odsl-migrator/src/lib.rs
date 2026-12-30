@@ -9,8 +9,6 @@
 //! Determinism: ops are emitted in a stable order (drops last, creates first)
 //! so the same schema delta always yields the same migration plan.
 
-#![allow(clippy::result_large_err)]
-
 use odsl_core::Target;
 use odsl_core::ast::{Ast, LockField, LockModel, LockView};
 use odsl_core::errors::OdslError;
