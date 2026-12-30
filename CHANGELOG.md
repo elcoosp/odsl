@@ -9,6 +9,21 @@ migration guide.
 ## [Unreleased]
 
 ### Added
+- **VS Code extension ↔ `odsl lsp` integration (roadmap Phase 3.x)** — the
+  extension now spawns the real `odsl lsp` binary over stdio through
+  `vscode-languageclient` (previously highlighting-only): diagnostics, hover
+  (Rust type + SQL column), go-to-definition for relation references and
+  document formatting in every `.odsl` editor window. `odsl.server.path`
+  resolves the CLI (default PATH, absolute, or workspace-root-relative so a
+  project can pin `bin/odsl`); when the server cannot start the extension
+  degrades to highlighting with a visible warning.
+- **LSP `textDocument/formatting`** — `odsl lsp` implements formatting with
+  the exact `odsl fmt` engine (parse → validate → `format_ast`), returned as
+  a full-document replace edit; a schema that does not compile is refused
+  with a request error instead of emitting code from an invalid AST.
+- **LSP `exit` handling** — `odsl lsp` now terminates cleanly (exit code 0)
+  on the LSP `exit` notification; previously the process blocked on stdin EOF
+  after shutdown.
 - **cargo-fuzz target `parse_odsl`** (roadmap Phase 0.4) — the parser front-end
   is now fuzzed end-to-end: arbitrary bytes go through
   `parse_and_resolve` → `Validator::validate` → `format_ast` →
@@ -59,6 +74,29 @@ migration guide.
     (real `ALTER COLUMN` DDL on Postgres/MySQL; SQLite rebuild).
 
 ### Changed
+- **Clippy pedantic is now a hard gate.** Every member of the clippy
+  `pedantic` group (verified against `cargo clippy -- -W help`, clippy 1.101)
+  is enforced as `warn` from the root `[workspace.lints.clippy]` table —
+  listed member-by-member because cargo emits `[lints]` flags
+  reverse-alphabetically and a group flag would re-warn members whose `allow`
+  sorts before it. The 39 lints allowed repo-wide each carry a rationale
+  comment in the root `Cargo.toml`; all inline `#[allow]` /
+  `#![allow(clippy::result_large_err)]` attributes (17) were removed from
+  source. The CI `clippy` job now runs `--all-features` against the same
+  table.
+- **CI coverage.** The `test` job now runs the full `cargo test --workspace`
+  (unit + every `tests/` integration suite — parser, fuzz-regression corpus
+  replay, CLI end-to-end) instead of `--lib`-only, installing `sqlite3` for
+  the live-SQLite adapter tests; the fuzz/README.md claim that the corpus is
+  "replayed on stable in every `cargo test --workspace` run" is now true in CI
+  as well. A new `extension` job compiles the TypeScript sources, runs the
+  Node test suite (server-path resolution) and smoke-tests a **real** `odsl
+  lsp` stdio session (initialize → diagnostics → formatting → shutdown →
+  exit); both are wired into `ci-gate`.
+- **Manifest hygiene.** Every workspace crate now inherits `rust-version`
+  (MSRV actually enforced per-crate) and the unused `sea-orm-migration`
+  workspace dependency is gone — both previously emitted unused-manifest
+  warnings on every build.
 - `LintRule::as_str()` is now public (stable kebab-case identifiers such as
   `missing-timestamps`), used by the MCP `lint` tool output.
 - **Modularity (internal).** The `odsl-cli` binary is split from a single
