@@ -12,8 +12,6 @@
 //!   - `routers.ts` — a barrel that merges every router into the app router.
 //!   - `index.ts` — re-exports `appRouter`.
 
-#![allow(clippy::result_large_err)]
-
 use odsl_codegen_ts_validators::zod_field_schema;
 use odsl_core::Target;
 use odsl_core::ast::{Ast, Field, Model};
