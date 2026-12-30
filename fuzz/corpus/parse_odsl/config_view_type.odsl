@@ -1,0 +1,29 @@
+use billing::invoice
+
+config
+  default-type uuid
+  timestamp-format iso8601
+  soft-delete field=deleted_at
+  audit created_at,updated_at
+
+type Email = string -check "email ~ '^[^@]+@[^@]+$'"
+
+view RecentPosts = SELECT p.id, p.title FROM posts p ORDER BY p.created_at DESC
+
+Customer
+  id uuid -pk
+  email Email -uniq
+  created_at datetime -tz
+  updated_at datetime -tz
+
+Order
+  id uuid -pk
+  customer Customer.id -ondelete cascade
+  invoice Invoice.id -null
+  total decimal -uniq
+  created_at datetime -tz
+  updated_at datetime -tz
+
+seed Customer
+  id "0197fbe8-0000-7000-8000-000000000001"
+  email "seed@example.com"

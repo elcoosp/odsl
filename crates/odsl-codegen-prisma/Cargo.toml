@@ -1,5 +1,6 @@
 [package]
 name = "odsl-codegen-prisma"
+description = "ODSL to Prisma Schema Language conversion"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

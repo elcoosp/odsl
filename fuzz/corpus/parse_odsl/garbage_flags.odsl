@@ -1,0 +1,11 @@
+User
+  id uuid -pk
+  email string -uniq -check "email ~ ''" -default "" -deprecated
+  -flagless
+  flag -unknown -intents --dashes
+      over-indent
+	no-tab-indent
+
+Post
+
+User

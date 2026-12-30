@@ -1,5 +1,6 @@
 [package]
 name = "odsl-codegen-drizzle"
+description = "ODSL to Drizzle ORM TypeScript schema conversion"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -1,0 +1,100 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "ODSL",
+  "scopeName": "source.odsl",
+  "patterns": [
+    {
+      "include": "#doc-comment"
+    },
+    {
+      "include": "#line-comment"
+    },
+    {
+      "include": "#string"
+    },
+    {
+      "include": "#use"
+    },
+    {
+      "include": "#keyword-decl"
+    },
+    {
+      "include": "#model"
+    },
+    {
+      "include": "#field"
+    },
+    {
+      "include": "#flag"
+    },
+    {
+      "include": "#reference"
+    },
+    {
+      "include": "#scalar-type"
+    }
+  ],
+  "repository": {
+    "doc-comment": {
+      "comment": "A /// documentation comment attached to the next declaration.",
+      "match": "^\\s*///.*$",
+      "name": "comment.line.documentation.odsl"
+    },
+    "line-comment": {
+      "comment": "A # comment to end of line.",
+      "match": "#.*$",
+      "name": "comment.line.number-sign.odsl"
+    },
+    "string": {
+      "comment": "A double-quoted string literal (check/default/view queries).",
+      "begin": "\"",
+      "end": "\"",
+      "name": "string.quoted.double.odsl",
+      "patterns": [
+        {
+          "name": "constant.character.escape.odsl",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "use": {
+      "comment": "A `use path::to::module` import.",
+      "match": "^\\s*(use)\\s+[A-Za-z_][A-Za-z0-9_:]*",
+      "captures": {
+        "1": {
+          "name": "keyword.control.import.odsl"
+        }
+      }
+    },
+    "keyword-decl": {
+      "comment": "Top-level declaration keywords: config / type / view / seed.",
+      "match": "^\\s*(config|type|view|seed)\\b",
+      "name": "keyword.other.declaration.odsl"
+    },
+    "model": {
+      "comment": "A model name: an identifier starting in column 0.",
+      "match": "^[A-Za-z_][A-Za-z0-9_]*",
+      "name": "entity.name.type.model.odsl"
+    },
+    "field": {
+      "comment": "An indented field/relation declaration line opener.",
+      "match": "^\\s+[A-Za-z_][A-Za-z0-9_]*(?=\\s|$)",
+      "name": "variable.other.member.field.odsl"
+    },
+    "flag": {
+      "comment": "An intent flag such as -pk, -uniq, -tz, -ondelete setnull.",
+      "match": "-{1,2}[A-Za-z][A-Za-z0-9-]*",
+      "name": "keyword.other.intent.odsl"
+    },
+    "reference": {
+      "comment": "A cross-model reference like User.id.",
+      "match": "\\b[A-Za-z_][A-Za-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*\\b",
+      "name": "support.type.reference.odsl"
+    },
+    "scalar-type": {
+      "comment": "Known scalar type keywords.",
+      "match": "\\b(uuid|string|int|bigint|float|double|real|decimal|bool|boolean|text|json|jsonb|datetime|date|time|blob|binary)\\b",
+      "name": "support.type.scalar.odsl"
+    }
+  }
+}

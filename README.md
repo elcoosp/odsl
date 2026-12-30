@@ -72,7 +72,10 @@ Post
 
 ### Setup & Build
 ```bash
-# Scaffold a new schema.odsl + odsl.lock
+# Scaffold a new project directory (schema.odsl + odsl.lock + .gitignore)
+odsl new myapp
+
+# Or scaffold in place: a schema.odsl + odsl.lock
 odsl init
 
 # Build backend code (--target selects the renderer)
@@ -122,6 +125,15 @@ cargo build --workspace
 cargo test  --workspace
 cargo clippy --workspace
 cargo fmt   --all
+```
+
+### Fuzzing
+
+The parser front-end is continuously fuzzed with `cargo-fuzz` (nightly-only,
+separate workspace — see [fuzz/README.md](fuzz/README.md)):
+
+```bash
+cd fuzz && cargo fuzz run parse_odsl -- -max_len=4096
 ```
 
 ## Documentation

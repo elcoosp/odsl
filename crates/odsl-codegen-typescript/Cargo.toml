@@ -1,5 +1,6 @@
 [package]
 name = "odsl-codegen-typescript"
+description = "ODSL TypeScript interface renderer"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

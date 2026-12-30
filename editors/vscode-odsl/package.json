@@ -1,0 +1,47 @@
+{
+  "name": "odsl-vscode",
+  "displayName": "ODSL - Open Schema Definition Language",
+  "description": "Syntax highlighting for ODSL schema files (.odsl): models, fields, intent flags, views, config blocks and seeds.",
+  "version": "0.1.0",
+  "publisher": "elcoosp",
+  "license": "MIT OR Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/elcoosp/odsl"
+  },
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "schema",
+    "database",
+    "orm",
+    "seaorm",
+    "mongodb"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "odsl",
+        "aliases": [
+          "ODSL",
+          "odsl"
+        ],
+        "extensions": [
+          ".odsl"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "odsl",
+        "scopeName": "source.odsl",
+        "path": "./syntaxes/odsl.tmLanguage.json"
+      }
+    ]
+  }
+}

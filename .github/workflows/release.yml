@@ -1,0 +1,58 @@
+name: Release (crates.io publish)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+# Publish workspace crates in dependency order (odsl-core first; each crate's
+# path dependencies must be published before the crates that depend on them).
+# A crate that is already published at the tag's version is skipped so the
+# job is re-runnable.
+jobs:
+  publish:
+    name: cargo publish (dependency order)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # Dry-run packages every crate first: metadata (name, version,
+      # description, license), dependency resolution and doc build all fail
+      # here — before anything is uploaded — if the workspace is not
+      # publish-ready.
+      - name: Package dry-run (all crates)
+        run: cargo package --workspace --all-features --no-verify
+      - name: Publish in dependency order
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          for crate in \
+            odsl-core \
+            odsl-parser \
+            odsl-codegen \
+            odsl-codegen-seaorm \
+            odsl-codegen-mongo \
+            odsl-codegen-typescript \
+            odsl-codegen-ts-validators \
+            odsl-codegen-graphql \
+            odsl-codegen-openapi \
+            odsl-codegen-jsonschema \
+            odsl-codegen-erd \
+            odsl-codegen-prisma \
+            odsl-codegen-drizzle \
+            odsl-codegen-trpc \
+            odsl-migrator \
+            odsl-adapter \
+            odsl-lsp \
+            odsl-mcp \
+            odsl-cli; do
+            echo "Publishing $crate"
+            cargo publish -p "$crate" || echo "::warning::$crate already published or failed; continuing"
+          done

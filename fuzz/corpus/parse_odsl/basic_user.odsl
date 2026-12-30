@@ -1,0 +1,15 @@
+/// A registered account holder.
+User
+  id uuid -pk
+  email string -uniq
+  created_at datetime -tz
+  updated_at datetime -tz
+  posts -relation Post
+  avatar -null
+
+Post
+  id uuid -pk
+  /// The author of the post.
+  author User.id -ondelete setnull -onupdate restrict
+  title string
+  body string -null

@@ -278,9 +278,6 @@ pub async fn apply_ops(db: &Database, ops: &[MongoOp]) -> Result<(), AdapterErro
     Ok(())
 }
 
-#[allow(unused_imports)]
-use crate::naming as _naming;
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -51,6 +51,12 @@ enum Command {
         #[arg(default_value = "schema.odsl")]
         path: std::path::PathBuf,
     },
+    /// Scaffold a new project directory with `schema.odsl`, `odsl.lock` and
+    /// `.gitignore`.
+    New {
+        /// Name of the project directory to create.
+        name: String,
+    },
     /// Parse, validate and emit backend code.
     Build {
         /// Input `.odsl` file.
@@ -245,6 +251,7 @@ fn main() -> Result<(), OdslError> {
 
     match cli.command {
         Command::Init { path } => scaffold::cmd_init(&path),
+        Command::New { name } => scaffold::cmd_new(&name),
         Command::Build {
             input,
             target,

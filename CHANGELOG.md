@@ -9,6 +9,27 @@ migration guide.
 ## [Unreleased]
 
 ### Added
+- **cargo-fuzz target `parse_odsl`** (roadmap Phase 0.4) — the parser front-end
+  is now fuzzed end-to-end: arbitrary bytes go through
+  `parse_and_resolve` → `Validator::validate` → `format_ast` →
+  `Lockfile::from_ast`, so a panic anywhere in the pipeline is findable. The
+  `fuzz/` crate is a nightly-only workspace excluded from the stable build
+  (see `fuzz/README.md`); CI smoke-runs the target for 60s per push, and the
+  committed seed corpus in `fuzz/corpus/parse_odsl/` is replayed on stable by
+  `crates/odsl-parser/tests/fuzz_regression.rs`.
+- **`odsl new <name>`** (roadmap Phase 3.x) — scaffolds a new project
+  directory with a starter `schema.odsl` template (two related models), the
+  matching deterministic `odsl.lock` baseline and a `.gitignore`; the
+  scaffolded project passes `odsl migrate plan` and `odsl build` on day one.
+- **crates.io publish readiness** (roadmap Phase 3.x) — every publishable
+  workspace crate now carries a `description`, the workspace `repository`
+  points at the real GitHub repo, intra-workspace dependencies declare
+  explicit versions (required by `cargo package`), and a tag-triggered
+  `.github/workflows/release.yml` packages (`cargo package --workspace
+  --no-verify`) and publishes all crates in dependency order.
+- **VS Code extension** (roadmap Phase 3.x) — `editors/vscode-odsl/` ships a
+  TextMate grammar for `.odsl` (models, fields, intent flags, strings, doc
+  comments, imports); CI validates its JSON manifests.
 - **MCP `lint` tool** — the `odsl-mcp` server now exposes a `lint` tool that runs
   the schema lint rules and returns structured findings (rule id, severity,
   message) so agents can fix them directly. (Previously advertised but missing.)
@@ -23,6 +44,12 @@ migration guide.
   README, plus DBML ERD output (`--format dbml`).
 
 ### Fixed
+- **Docs drift:** `docs/migration-guide.md` still said the Drizzle converter
+  was "on the roadmap (Phase 3.5)"; `odsl convert --direction from-drizzle` /
+  `to-drizzle` has been implemented since Phase 1.8. The guide now documents
+  the real commands.
+- Removed an unjustified `#[allow(unused_imports)]` in
+  `crates/odsl-adapter/src/mongo.rs` (dead `use crate::naming as _naming;`).
 - **Migration rollback gaps (data-loss risk).** `down_sql` no longer returns `None`
   for `DropModel`/`DropField` or comment-only guards for `AlterField`. The down of
   every op is now the real inverse DDL, sourced from the prior lockfile:

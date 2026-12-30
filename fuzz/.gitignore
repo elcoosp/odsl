@@ -1,0 +1,5 @@
+# cargo-fuzz build artifacts and runtime scratch data.
+target
+artifacts
+coverage
+Cargo.lock

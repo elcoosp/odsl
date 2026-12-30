@@ -22,13 +22,16 @@ members = [
     "crates/odsl-mcp",
 ]
 resolver = "2"
+# The fuzz targets are their own nightly-only workspace (cargo-fuzz layout,
+# see fuzz/README.md); keep libfuzzer-sys out of the stable workspace build.
+exclude = ["fuzz"]
 
 [workspace.package]
 edition = "2024"
 version = "0.1.0"
 license = "MIT OR Apache-2.0"
 authors = ["ODSL Contributors"]
-repository = "https://github.com/example/odsl"
+repository = "https://github.com/elcoosp/odsl"
 rust-version = "1.85"
 
 [workspace.dependencies]
@@ -83,21 +86,21 @@ testcontainers = "0.27"
 testcontainers-modules = { version = "0.15", features = ["postgres", "mongo"] }
 
 # Internal crates
-odsl-core = { path = "crates/odsl-core" }
-odsl-parser = { path = "crates/odsl-parser" }
-odsl-codegen = { path = "crates/odsl-codegen" }
-odsl-codegen-seaorm = { path = "crates/odsl-codegen-seaorm" }
-odsl-codegen-mongo = { path = "crates/odsl-codegen-mongo" }
-odsl-codegen-typescript = { path = "crates/odsl-codegen-typescript" }
-odsl-codegen-graphql = { path = "crates/odsl-codegen-graphql" }
-odsl-codegen-openapi = { path = "crates/odsl-codegen-openapi" }
-odsl-codegen-erd = { path = "crates/odsl-codegen-erd" }
-odsl-codegen-jsonschema = { path = "crates/odsl-codegen-jsonschema" }
-odsl-codegen-ts-validators = { path = "crates/odsl-codegen-ts-validators" }
-odsl-codegen-prisma = { path = "crates/odsl-codegen-prisma" }
-odsl-codegen-drizzle = { path = "crates/odsl-codegen-drizzle" }
-odsl-codegen-trpc = { path = "crates/odsl-codegen-trpc" }
-odsl-migrator = { path = "crates/odsl-migrator" }
-odsl-adapter = { path = "crates/odsl-adapter" }
-odsl-lsp = { path = "crates/odsl-lsp" }
-odsl-mcp = { path = "crates/odsl-mcp" }
+odsl-core = { path = "crates/odsl-core", version = "0.1.0" }
+odsl-parser = { path = "crates/odsl-parser", version = "0.1.0" }
+odsl-codegen = { path = "crates/odsl-codegen", version = "0.1.0" }
+odsl-codegen-seaorm = { path = "crates/odsl-codegen-seaorm", version = "0.1.0" }
+odsl-codegen-mongo = { path = "crates/odsl-codegen-mongo", version = "0.1.0" }
+odsl-codegen-typescript = { path = "crates/odsl-codegen-typescript", version = "0.1.0" }
+odsl-codegen-graphql = { path = "crates/odsl-codegen-graphql", version = "0.1.0" }
+odsl-codegen-openapi = { path = "crates/odsl-codegen-openapi", version = "0.1.0" }
+odsl-codegen-erd = { path = "crates/odsl-codegen-erd", version = "0.1.0" }
+odsl-codegen-jsonschema = { path = "crates/odsl-codegen-jsonschema", version = "0.1.0" }
+odsl-codegen-ts-validators = { path = "crates/odsl-codegen-ts-validators", version = "0.1.0" }
+odsl-codegen-prisma = { path = "crates/odsl-codegen-prisma", version = "0.1.0" }
+odsl-codegen-drizzle = { path = "crates/odsl-codegen-drizzle", version = "0.1.0" }
+odsl-codegen-trpc = { path = "crates/odsl-codegen-trpc", version = "0.1.0" }
+odsl-migrator = { path = "crates/odsl-migrator", version = "0.1.0" }
+odsl-adapter = { path = "crates/odsl-adapter", version = "0.1.0" }
+odsl-lsp = { path = "crates/odsl-lsp", version = "0.1.0" }
+odsl-mcp = { path = "crates/odsl-mcp", version = "0.1.0" }

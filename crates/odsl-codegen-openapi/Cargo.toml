@@ -1,5 +1,6 @@
 [package]
 name = "odsl-codegen-openapi"
+description = "ODSL OpenAPI 3 document renderer"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

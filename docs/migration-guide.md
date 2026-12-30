@@ -40,9 +40,8 @@ User
   email string -uniq -null
 ```
 
-A `from-drizzle` converter is on the roadmap (Phase 3.5); today use
-`odsl convert --direction from-prisma` as the closest import path, or author the
-`.odsl` directly — it is intentionally compact.
+Round-trip help: `odsl convert --direction from-drizzle schema.ts schema.odsl`
+imports a Drizzle schema; `odsl convert --direction to-drizzle` exports one.
 
 ## From SQLx / raw SQL
 

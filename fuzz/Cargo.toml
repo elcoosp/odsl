@@ -1,0 +1,20 @@
+[package]
+name = "odsl-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+odsl-core = { path = "../crates/odsl-core" }
+odsl-parser = { path = "../crates/odsl-parser" }
+
+[[bin]]
+name = "parse_odsl"
+path = "fuzz_targets/parse_odsl.rs"
+test = false
+doc = false
+bench = false

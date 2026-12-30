@@ -8,3 +8,7 @@
 # Transpiler output (odsl build --out)
 /generated
 /src/generated
+
+# Ship handoff artifacts (validated by `ship validate`, not committed)
+/ship.toml
+/.github/pr-body.md

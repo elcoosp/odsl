@@ -1,5 +1,6 @@
 [package]
 name = "odsl-codegen-erd"
+description = "ODSL entity-relationship diagram renderer (Mermaid and DBML)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

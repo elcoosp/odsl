@@ -1,0 +1,5 @@
+User
+  email string -check "email ~ '^[^@]+$
+  note "unterminated
+Post
+  title string -default "
