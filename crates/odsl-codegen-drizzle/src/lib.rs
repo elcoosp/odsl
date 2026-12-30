@@ -12,8 +12,6 @@
 //! primary keys via `primaryKey()`, indexes via `index()`, `.$defaultFn()`)
 //! are noted but not yet mapped.
 
-#![allow(clippy::result_large_err)]
-
 use odsl_core::ast::{Ast, Field, Model};
 use odsl_core::errors::{OdslError, ParseError};
 use odsl_core::formatter::format_ast;
