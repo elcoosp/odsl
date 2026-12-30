@@ -10,10 +10,11 @@
 //! that editor squiggles match `odsl build` / `odsl migrate` exactly.
 
 use async_lsp::lsp_types::{
-    self, Diagnostic, DidChangeTextDocumentParams, DidOpenTextDocumentParams, GotoDefinitionParams,
-    GotoDefinitionResponse, Hover, HoverContents, HoverParams, HoverProviderCapability,
-    InitializeParams, InitializeResult, Location, MarkupContent, MarkupKind,
-    PublishDiagnosticsParams, ServerCapabilities, TextDocumentSyncCapability, TextDocumentSyncKind,
+    self, Diagnostic, DidChangeTextDocumentParams, DidOpenTextDocumentParams,
+    DocumentFormattingParams, GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverContents,
+    HoverParams, HoverProviderCapability, InitializeParams, InitializeResult, Location,
+    MarkupContent, MarkupKind, PublishDiagnosticsParams, ServerCapabilities,
+    TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit,
 };
 use async_lsp::{
     ClientSocket, LanguageClient, LanguageServer, MainLoop, ResponseError, router::Router,
@@ -91,6 +92,40 @@ impl Backend {
     }
 
     /// If a field's type is a `Reference` to another model, return the name of
+    /// Canonical layout for `src`, as one full-document [`TextEdit`].
+    ///
+    /// Runs the exact same pipeline as `odsl fmt` (parse → validate →
+    /// `odsl_core::formatter::format_ast`, with no target-specific validation
+    /// because the editor user has not picked a backend), so the editor and the
+    /// CLI always agree on what the canonical form looks like. A schema that
+    /// does not compile must not be re-emitted: the error is returned to the
+    /// client as a request error instead.
+    fn format_text(src: &str) -> Result<Vec<TextEdit>, ResponseError> {
+        let ast = parse(src).map_err(|e| {
+            ResponseError::new(async_lsp::ErrorCode::INVALID_PARAMS, format!("{e}"))
+        })?;
+        Validator::validate(&ast, None).map_err(|e| {
+            ResponseError::new(async_lsp::ErrorCode::INVALID_PARAMS, format!("{e}"))
+        })?;
+        let formatted = odsl_core::formatter::format_ast(&ast);
+        // Full-document replace: the range spans the entire current text.
+        let last_line = src.lines().count().saturating_sub(1) as u32;
+        let last_char = src.lines().last().map_or(0, |l| l.chars().count()) as u32;
+        Ok(vec![TextEdit {
+            range: lsp_types::Range {
+                start: lsp_types::Position {
+                    line: 0,
+                    character: 0,
+                },
+                end: lsp_types::Position {
+                    line: last_line,
+                    character: last_char,
+                },
+            },
+            new_text: formatted,
+        }])
+    }
+
     /// the referenced model (used for go-to-definition).
     fn referenced_model(field: &odsl_core::Field) -> Option<String> {
         match &field.ty {
@@ -201,6 +236,7 @@ impl LanguageServer for Backend {
                     )),
                     hover_provider: Some(HoverProviderCapability::Simple(true)),
                     definition_provider: Some(lsp_types::OneOf::Left(true)),
+                    document_formatting_provider: Some(lsp_types::OneOf::Left(true)),
                     ..ServerCapabilities::default()
                 },
                 server_info: Some(lsp_types::ServerInfo {
@@ -227,6 +263,14 @@ impl LanguageServer for Backend {
             self.publish(uri, &change.text);
         }
         ControlFlow::Continue(())
+    }
+
+    /// LSP spec: after `shutdown`, the `exit` notification terminates the
+    /// server process. Breaking out of the notification handler makes the
+    /// async-lsp main loop unwind (instead of blocking on stdin EOF like the
+    /// default continue-everything handler does).
+    fn exit(&mut self, (): ()) -> Self::NotifyResult {
+        ControlFlow::Break(Ok(()))
     }
 
     fn hover(
@@ -309,6 +353,20 @@ impl LanguageServer for Backend {
                 },
             };
             Ok(Some(GotoDefinitionResponse::Scalar(loc)))
+        })
+    }
+
+    fn formatting(
+        &mut self,
+        params: DocumentFormattingParams,
+    ) -> BoxFuture<'static, std::result::Result<Option<Vec<TextEdit>>, Self::Error>> {
+        let uri = params.text_document.uri;
+        let text = self.docs.get(&uri.to_string()).cloned();
+        Box::pin(async move {
+            let Some(text) = text else {
+                return Ok(None);
+            };
+            Self::format_text(&text).map(Some)
         })
     }
 }
@@ -498,6 +556,115 @@ mod tests {
         let field = field_at_line(&ast, line).unwrap();
         let target = Backend::referenced_model(&field);
         assert_eq!(target.as_deref(), Some("User"));
+    }
+
+    /// `textDocument/formatting` must run the exact same pipeline as
+    /// `odsl fmt` (parse → validate → `format_ast`), so the editor and the CLI
+    /// always agree on canonical layout: models sorted by name, two-space field
+    /// indent, no stray blank lines or trailing whitespace.
+    #[test]
+    fn format_text_normalizes_layout() {
+        // Messy-but-parseable input: stray blank lines between fields and models
+        // out of canonical order (the grammar itself rejects trailing
+        // whitespace and collapsed token spacing, which `odsl fmt` then
+        // re-emits canonically).
+        let src = "User\n\n  id uuid -pk\n\n\n  email string -uniq\nPost\n  id uuid -pk\n";
+        let edits = Backend::format_text(src).expect("valid schema must format");
+        assert_eq!(edits.len(), 1, "full-document replace is a single edit");
+        // The formatter sorts models by name: `Post` before `User`.
+        let expected = "Post\n  id uuid -pk\n\nUser\n  id uuid -pk\n  email string -uniq\n";
+        assert_eq!(edits[0].new_text, expected);
+    }
+
+    /// A schema with a compile error (unresolved reference) cannot be formatted
+    /// — the server must answer with a request error instead of emitting code
+    /// from an invalid AST.
+    #[test]
+    fn format_text_rejects_invalid_schema() {
+        let src = "Post\n  id uuid -pk\n  author User.id\n";
+        assert!(Backend::format_text(src).is_err());
+    }
+
+    /// End-to-end: a real `textDocument/formatting` request over the in-memory
+    /// transport must come back with a full-document `TextEdit` carrying the
+    /// canonical text, and `initialize` must advertise the formatting
+    /// capability the extension's client needs.
+    #[test]
+    fn server_answers_formatting_request_over_handshake() {
+        async_io::block_on(async {
+            fn frame(json: &str) -> String {
+                format!("Content-Length: {}\r\n\r\n{}", json.len(), json)
+            }
+            let init = frame(
+                r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}"#,
+            );
+            let uri = "file:///x.odsl";
+            let text = "User\n  id uuid -pk\n\n\n  email string -uniq\nPost\n  id uuid -pk\n";
+            let did_open = frame(
+                &serde_json::to_string(&serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "method": "textDocument/didOpen",
+                    "params": {
+                        "textDocument": {
+                            "uri": uri,
+                            "languageId": "odsl",
+                            "version": 1,
+                            "text": text,
+                        }
+                    }
+                }))
+                .unwrap(),
+            );
+            let formatting = frame(
+                &serde_json::to_string(&serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "textDocument/formatting",
+                    "params": {
+                        "textDocument": { "uri": uri },
+                        "options": { "tabSize": 2, "insertSpaces": true }
+                    }
+                }))
+                .unwrap(),
+            );
+            let exit = frame(r#"{"jsonrpc":"2.0","method":"exit","params":null}"#);
+            let input = format!("{init}{did_open}{formatting}{exit}");
+
+            let out = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+            let (main_loop, _client) =
+                MainLoop::new_server(|client| Router::from_language_server(Backend::new(client)));
+
+            let _ = main_loop
+                .run(
+                    futures::io::Cursor::new(input.into_bytes()),
+                    OutWriter(out.clone()),
+                )
+                .await;
+
+            let captured_bytes = out.lock().unwrap().clone();
+            let captured = String::from_utf8_lossy(&captured_bytes);
+            // `initialize` advertises the capability the client checks.
+            assert!(
+                captured.contains("documentFormattingProvider"),
+                "initialize must advertise formatting support, got:\n{captured}"
+            );
+            // The response for request id 2 carries the full-document edit.
+            let response = captured
+                .split("Content-Length:")
+                .find_map(|chunk| {
+                    let body = chunk.split_once("\r\n\r\n")?.1;
+                    let v: serde_json::Value = serde_json::from_str(body.trim()).ok()?;
+                    (v.get("id")? == &serde_json::json!(2)).then_some(v)
+                })
+                .expect("a JSON-RPC response frame for id 2");
+            let edit = &response["result"][0];
+            assert_eq!(
+                edit["newText"].as_str().unwrap(),
+                "Post\n  id uuid -pk\n\nUser\n  id uuid -pk\n  email string -uniq\n"
+            );
+            // Full-document replace: the edit starts at the very beginning.
+            assert_eq!(edit["range"]["start"]["line"].as_u64().unwrap(), 0);
+        });
     }
 
     /// `AsyncWrite` sink that appends every written frame to a shared buffer.
