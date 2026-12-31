@@ -14,22 +14,32 @@ use async_lsp::lsp_types::{
     DocumentFormattingParams, GotoDefinitionParams, GotoDefinitionResponse, Hover, HoverContents,
     HoverParams, HoverProviderCapability, InitializeParams, InitializeResult, Location,
     MarkupContent, MarkupKind, PublishDiagnosticsParams, ServerCapabilities,
-    TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit,
+    TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit, Url, WorkspaceFolder,
 };
 use async_lsp::{
     ClientSocket, LanguageClient, LanguageServer, MainLoop, ResponseError, router::Router,
 };
 use futures::future::BoxFuture;
-use odsl_core::validator::Validator;
+use odsl_core::lint::{LintConfig, Linter, Severity as LintSeverity};
+use odsl_core::validator::{Validator, field_reference};
 use odsl_parser::parse;
 use std::collections::HashMap;
 use std::ops::ControlFlow;
 
-/// Shared server state: the latest text of each open document.
+/// Source tag for lint diagnostics, distinct from the compiler's `odsl`
+/// parse/validate diagnostics (mirrors the MCP `lint` tool output).
+const LINT_SOURCE: &str = "odsl-lint";
+
+/// Shared server state: the latest text of each open document plus the
+/// resolved lint configuration.
 pub struct Backend {
     client: ClientSocket,
     /// uri -> current document text.
     docs: HashMap<String, String>,
+    /// Effective per-rule lint severities. Defaults on construction; a
+    /// workspace `.odsl-lint.toml` discovered during `initialize` overrides
+    /// them — the same file `odsl lint` reads.
+    lint_config: LintConfig,
 }
 
 impl Default for Backend {
@@ -37,6 +47,7 @@ impl Default for Backend {
         Self {
             client: ClientSocket::new_closed(),
             docs: HashMap::new(),
+            lint_config: LintConfig::default(),
         }
     }
 }
@@ -47,12 +58,33 @@ impl Backend {
         Self {
             client,
             docs: HashMap::new(),
+            lint_config: LintConfig::default(),
         }
     }
 
+    /// Resolve the lint configuration the same way `odsl lint` does: a
+    /// `.odsl-lint.toml` in the opened workspace root overrides the built-in
+    /// defaults; missing/invalid files fall back to defaults.
+    fn lint_config_from_root(params: &InitializeParams) -> LintConfig {
+        let root: Option<&Url> = params
+            .workspace_folders
+            .as_ref()
+            .and_then(|folders| folders.first())
+            .map(|WorkspaceFolder { uri, .. }| uri);
+        root.and_then(|uri| uri.to_file_path().ok())
+            .map(|root| LintConfig::from_file(&root.join(".odsl-lint.toml")))
+            .unwrap_or_default()
+    }
+
     /// Parse + validate `text` and return LSP diagnostics, reusing the compiler
-    /// pipeline so editor feedback matches the CLI.
-    fn diagnostics_for(text: &str) -> Vec<Diagnostic> {
+    /// pipeline so editor feedback matches the CLI, then run the schema lint
+    /// rules (`odsl lint` engine) over the same AST.
+    fn diagnostics_for(&self, text: &str) -> Vec<Diagnostic> {
+        Self::diagnostics_for_with_config(text, &self.lint_config)
+    }
+
+    /// Core diagnostic pipeline with an explicit lint configuration.
+    fn diagnostics_for_with_config(text: &str, lint_config: &LintConfig) -> Vec<Diagnostic> {
         let mut diags = Vec::new();
 
         let ast = match parse(text) {
@@ -77,13 +109,30 @@ impl Backend {
                 message: format!("{err}"),
                 ..Default::default()
             });
+            return diags;
+        }
+
+        // The schema compiles; surface schema-quality findings from the same
+        // lint engine `odsl lint` runs. Each finding carries the stable rule
+        // id as the diagnostic `code` and a range spanning the offending line.
+        for finding in Linter::new(lint_config.clone()).lint(&ast) {
+            diags.push(Diagnostic {
+                range: line_range(text, finding.line),
+                severity: Some(lsp_severity(finding.severity)),
+                code: Some(lsp_types::NumberOrString::String(
+                    finding.rule.as_str().into(),
+                )),
+                source: Some(LINT_SOURCE.into()),
+                message: finding.message,
+                ..Default::default()
+            });
         }
         diags
     }
 
     /// Publish diagnostics for `uri` given its current `text`.
     fn publish(&mut self, uri: lsp_types::Url, text: &str) {
-        let diagnostics = Self::diagnostics_for(text);
+        let diagnostics = self.diagnostics_for(text);
         let _ = self.client.publish_diagnostics(PublishDiagnosticsParams {
             uri,
             version: None,
@@ -126,12 +175,24 @@ impl Backend {
         }])
     }
 
-    /// the referenced model (used for go-to-definition).
-    fn referenced_model(field: &odsl_core::Field) -> Option<String> {
-        match &field.ty {
-            odsl_core::FieldType::Ref(r) => Some(r.model.clone()),
-            _ => None,
+    /// Every model this field points at, in declaration-relevant order — the
+    /// go-to-definition targets. Covers the plain `author User.id` reference,
+    /// `-relation Post` (stored as `relation:Post` in the type keyword),
+    /// `-m2m Tag` (target kept in `m2m_target`) and the `-through Join` join
+    /// model. Duplicates are collapsed while preserving order.
+    fn definition_targets(field: &odsl_core::Field) -> Vec<String> {
+        let mut targets = Vec::new();
+        if let Some(r) = field_reference(field) {
+            targets.push(r.model);
         }
+        if let Some(t) = &field.m2m_target {
+            targets.push(t.clone());
+        }
+        if let Some(t) = &field.through_model {
+            targets.push(t.clone());
+        }
+        targets.dedup();
+        targets
     }
 
     /// Build a Markdown hover describing a field: its inferred Rust type and the
@@ -226,8 +287,11 @@ impl LanguageServer for Backend {
 
     fn initialize(
         &mut self,
-        _: InitializeParams,
+        params: InitializeParams,
     ) -> BoxFuture<'static, std::result::Result<InitializeResult, Self::Error>> {
+        // Resolve the workspace lint configuration up front so every
+        // subsequent publishDiagnostics honours `.odsl-lint.toml` like the CLI.
+        self.lint_config = Self::lint_config_from_root(&params);
         Box::pin(async move {
             Ok(InitializeResult {
                 capabilities: ServerCapabilities {
@@ -327,32 +391,40 @@ impl LanguageServer for Backend {
             let Some(field) = field_at_line(&ast, line) else {
                 return Ok(None);
             };
-            let Some(target_model) = Self::referenced_model(&field) else {
-                return Ok(None);
-            };
-            // Locate the target model's declaration line in the same document.
-            let Some(target_line) = ast
-                .models()
-                .find(|(_, m)| m.name == target_model)
-                .map(|(_, m)| m.line)
-            else {
-                return Ok(None);
-            };
-            let target_line_0 = (target_line.saturating_sub(1)) as u32;
-            let loc = Location {
-                uri: uri.clone(),
-                range: lsp_types::Range {
-                    start: lsp_types::Position {
-                        line: target_line_0,
-                        character: 0,
-                    },
-                    end: lsp_types::Position {
-                        line: target_line_0,
-                        character: 0,
-                    },
-                },
-            };
-            Ok(Some(GotoDefinitionResponse::Scalar(loc)))
+            // Every model the field points at (plain refs, `-relation`, `-m2m`
+            // and `-through`); each resolves to its declaration line.
+            let locations: Vec<Location> = Self::definition_targets(&field)
+                .into_iter()
+                .filter_map(|target_model| {
+                    ast.models()
+                        .find(|(_, m)| m.name == target_model)
+                        .map(|(_, m)| m.line)
+                })
+                .map(|target_line| {
+                    let target_line_0 = (target_line.saturating_sub(1)) as u32;
+                    Location {
+                        uri: uri.clone(),
+                        range: lsp_types::Range {
+                            start: lsp_types::Position {
+                                line: target_line_0,
+                                character: 0,
+                            },
+                            end: lsp_types::Position {
+                                line: target_line_0,
+                                character: 0,
+                            },
+                        },
+                    }
+                })
+                .collect();
+            match locations.as_slice() {
+                [] => Ok(None),
+                // One target keeps the compact scalar response the extension
+                // already consumed; several targets (relation + through) come
+                // back as a full location list.
+                [loc] => Ok(Some(GotoDefinitionResponse::Scalar(loc.clone()))),
+                _ => Ok(Some(GotoDefinitionResponse::Array(locations.clone()))),
+            }
         })
     }
 
@@ -368,6 +440,38 @@ impl LanguageServer for Backend {
             };
             Self::format_text(&text).map(Some)
         })
+    }
+}
+
+/// Map a lint [`Severity`] to the matching LSP diagnostic severity.
+/// `Off` never produces a finding, so it cannot reach this mapping.
+fn lsp_severity(severity: LintSeverity) -> lsp_types::DiagnosticSeverity {
+    match severity {
+        LintSeverity::Error => lsp_types::DiagnosticSeverity::ERROR,
+        LintSeverity::Warn => lsp_types::DiagnosticSeverity::WARNING,
+        LintSeverity::Info => lsp_types::DiagnosticSeverity::INFORMATION,
+        LintSeverity::Off => lsp_types::DiagnosticSeverity::HINT,
+    }
+}
+
+/// A range spanning the whole 1-indexed `line` of `text` (LSP lines are
+/// 0-based), so the editor squiggles the offending declaration. Falls back to
+/// the default (empty) range when the line is out of bounds.
+fn line_range(text: &str, line: usize) -> lsp_types::Range {
+    let line0 = line.saturating_sub(1) as u32;
+    let len = text
+        .lines()
+        .nth(line.saturating_sub(1))
+        .map_or(0, |l| l.chars().count()) as u32;
+    lsp_types::Range {
+        start: lsp_types::Position {
+            line: line0,
+            character: 0,
+        },
+        end: lsp_types::Position {
+            line: line0,
+            character: len,
+        },
     }
 }
 
@@ -413,7 +517,7 @@ mod tests {
 
     #[test]
     fn diagnostics_flag_parse_errors() {
-        let diags = Backend::diagnostics_for("this is not valid odsl @@@");
+        let diags = Backend::default().diagnostics_for("this is not valid odsl @@@");
         assert!(
             !diags.is_empty(),
             "expected a diagnostic for unparseable input"
@@ -428,7 +532,7 @@ mod tests {
     fn diagnostics_flag_unresolved_reference() {
         // `author User.id` references a model `User` that does not exist.
         let src = "Post\n  id uuid -pk\n  author User.id\n";
-        let diags = Backend::diagnostics_for(src);
+        let diags = Backend::default().diagnostics_for(src);
         assert!(
             !diags.is_empty(),
             "expected a validation diagnostic for unresolved reference"
@@ -441,11 +545,108 @@ mod tests {
 
     #[test]
     fn diagnostics_clean_for_valid_schema() {
-        let src = "User\n  id uuid -pk\n  email string -uniq\n";
-        let diags = Backend::diagnostics_for(src);
+        // Satisfies every default lint rule (doc comment, PascalCase name,
+        // snake_case fields, audit timestamps) so compile AND lint are clean.
+        let src = "/// A registered account holder.\nUser\n  id uuid -pk\n  email string -uniq\n  created_at datetime -tz\n  updated_at datetime -tz\n";
+        let diags = Backend::default().diagnostics_for(src);
         assert!(
             diags.is_empty(),
-            "valid schema should produce no diagnostics: {diags:?}"
+            "lint-clean schema should produce no diagnostics: {diags:?}"
+        );
+    }
+
+    /// Stable diagnostic `code` of a lint diagnostic, for assertions.
+    fn code_str(d: &Diagnostic) -> Option<&str> {
+        match &d.code {
+            Some(lsp_types::NumberOrString::String(s)) => Some(s.as_str()),
+            _ => None,
+        }
+    }
+
+    /// `editors/vscode-odsl/README.md`, "Language-Server features" bullet 1:
+    /// "Diagnostics — parse, validation and lint errors". A schema that parses
+    /// and validates cleanly but violates a lint rule must surface the rule as
+    /// a lint diagnostic: source `odsl-lint`, the stable rule id as `code`,
+    /// the LSP severity matching the lint severity, and a range on the
+    /// offending declaration's line.
+    #[test]
+    fn diagnostics_report_lint_findings() {
+        // Parses and validates (`-pk` present), but `user` is not PascalCase:
+        // the default lint config flags `model-naming` as a warning.
+        let src = "user\n  id uuid -pk\n  email string -uniq\n";
+        let diags = Backend::default().diagnostics_for(src);
+        let lint = diags
+            .iter()
+            .find(|d| d.source.as_deref() == Some("odsl-lint"))
+            .expect("a lint diagnostic for the non-PascalCase model");
+        assert_eq!(
+            lint.code,
+            Some(lsp_types::NumberOrString::String("model-naming".into()))
+        );
+        assert_eq!(
+            lint.severity,
+            Some(lsp_types::DiagnosticSeverity::WARNING),
+            "model-naming defaults to warn severity"
+        );
+        assert_eq!(lint.range.start.line, 0, "range sits on the model line");
+        assert!(
+            lint.message.to_lowercase().contains("pascalcase"),
+            "message should explain the rule, got: {}",
+            lint.message
+        );
+        // Compiler diagnostics (parse/validate) and lint diagnostics coexist:
+        // no compile error for this schema.
+        assert!(
+            !diags.iter().any(|d| d.source.as_deref() == Some("odsl")),
+            "schema compiles, so no parse/validate diagnostic: {diags:?}"
+        );
+    }
+
+    /// A rule disabled via `.odsl-lint.toml` must not produce a diagnostic —
+    /// the server honours the same config file `odsl lint` resolves.
+    #[test]
+    fn diagnostics_honour_lint_config() {
+        let src = "user\n  id uuid -pk\n";
+        let on = Backend::diagnostics_for_with_config(src, &LintConfig::default());
+        assert!(
+            on.iter().any(|d| code_str(d) == Some("model-naming")),
+            "default config must flag the non-PascalCase model: {on:?}"
+        );
+        let off = LintConfig::default().with_severity(
+            odsl_core::lint::LintRule::ModelNaming,
+            odsl_core::lint::Severity::Off,
+        );
+        let diags = Backend::diagnostics_for_with_config(src, &off);
+        assert!(
+            !diags.iter().any(|d| code_str(d) == Some("model-naming")),
+            "`model-naming = \"off\"` must silence the rule: {diags:?}"
+        );
+    }
+
+    /// `editors/vscode-odsl/README.md`, bullet 3: go-to-definition must also
+    /// jump from `-relation`, `-m2m` and `-through` fields to the target
+    /// model's declaration — not only from `Ref` typed fields like
+    /// `author User.id`.
+    #[test]
+    fn definition_targets_cover_relation_m2m_through() {
+        let src = "User\n  id uuid -pk\nPost\n  id uuid -pk\n  author User.id\nTag\n  id uuid -pk\nPostTag\n  id uuid -pk\nWorkspace\n  id uuid -pk\n  posts -relation Post\n  labels -m2m Tag\n  docs -relation Post -through PostAuthor\n";
+        let ast = parse(src).unwrap();
+        let target_of = |name: &str| -> Vec<String> {
+            let field = ast
+                .models()
+                .flat_map(|(_, m)| m.fields())
+                .find(|(_, f)| f.name == name)
+                .map(|(_, f)| f.clone())
+                .unwrap();
+            Backend::definition_targets(&field)
+        };
+        assert_eq!(target_of("author"), vec!["User"], "Ref field unchanged");
+        assert_eq!(target_of("posts"), vec!["Post"], "-relation target");
+        assert_eq!(target_of("labels"), vec!["Tag"], "-m2m target");
+        assert_eq!(
+            target_of("docs"),
+            vec!["Post", "PostAuthor"],
+            "-relation plus -through jump to both declarations"
         );
     }
 
@@ -554,8 +755,8 @@ mod tests {
             .map(|(_, f)| f.line)
             .unwrap();
         let field = field_at_line(&ast, line).unwrap();
-        let target = Backend::referenced_model(&field);
-        assert_eq!(target.as_deref(), Some("User"));
+        let target = Backend::definition_targets(&field);
+        assert_eq!(target, vec!["User".to_string()]);
     }
 
     /// `textDocument/formatting` must run the exact same pipeline as
@@ -664,6 +865,143 @@ mod tests {
             );
             // Full-document replace: the edit starts at the very beginning.
             assert_eq!(edit["range"]["start"]["line"].as_u64().unwrap(), 0);
+        });
+    }
+
+    /// End-to-end: `textDocument/definition` over the in-memory transport from
+    /// a `-relation` field must jump to the target model's declaration line.
+    /// README bullet 3 promises this for `-relation`/`-m2m`/`-through`.
+    #[test]
+    fn server_answers_definition_request_over_handshake() {
+        async_io::block_on(async {
+            fn frame(json: &str) -> String {
+                format!("Content-Length: {}\r\n\r\n{}", json.len(), json)
+            }
+            let init = frame(
+                r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}"#,
+            );
+            // `comments -relation Comment` sits on source line 5 (0-based 4);
+            // the `Comment` model is declared on 0-based line 5.
+            let uri = "file:///x.odsl";
+            let text = "User\n  id uuid -pk\nPost\n  id uuid -pk\n  comments -relation Comment\nComment\n  id uuid -pk\n";
+            let did_open = frame(
+                &serde_json::to_string(&serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "method": "textDocument/didOpen",
+                    "params": {
+                        "textDocument": {
+                            "uri": uri,
+                            "languageId": "odsl",
+                            "version": 1,
+                            "text": text,
+                        }
+                    }
+                }))
+                .unwrap(),
+            );
+            let definition = frame(
+                &serde_json::to_string(&serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": 2,
+                    "method": "textDocument/definition",
+                    "params": {
+                        "textDocument": { "uri": uri },
+                        "position": { "line": 4, "character": 12 }
+                    }
+                }))
+                .unwrap(),
+            );
+            let exit = frame(r#"{"jsonrpc":"2.0","method":"exit","params":null}"#);
+            let input = format!("{init}{did_open}{definition}{exit}");
+
+            let out = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+            let (main_loop, _client) =
+                MainLoop::new_server(|client| Router::from_language_server(Backend::new(client)));
+
+            let _ = main_loop
+                .run(
+                    futures::io::Cursor::new(input.into_bytes()),
+                    OutWriter(out.clone()),
+                )
+                .await;
+
+            let captured_bytes = out.lock().unwrap().clone();
+            let captured = String::from_utf8_lossy(&captured_bytes);
+            let response = captured
+                .split("Content-Length:")
+                .find_map(|chunk| {
+                    let body = chunk.split_once("\r\n\r\n")?.1;
+                    let v: serde_json::Value = serde_json::from_str(body.trim()).ok()?;
+                    (v.get("id")? == &serde_json::json!(2)).then_some(v)
+                })
+                .expect("a JSON-RPC response frame for id 2");
+            let loc = &response["result"];
+            assert_eq!(
+                loc["uri"].as_str(),
+                Some(uri),
+                "definition resolves inside the same document"
+            );
+            assert_eq!(
+                loc["range"]["start"]["line"].as_u64().unwrap(),
+                5,
+                "must land on the `Comment` model declaration (0-based line 5), got: {response}"
+            );
+        });
+    }
+
+    /// End-to-end: a lint violation must surface in the real
+    /// `publishDiagnostics` notification over the in-memory transport, with
+    /// the stable rule id as the diagnostic `code`.
+    #[test]
+    fn server_publishes_lint_diagnostics_over_handshake() {
+        async_io::block_on(async {
+            fn frame(json: &str) -> String {
+                format!("Content-Length: {}\r\n\r\n{}", json.len(), json)
+            }
+            let init = frame(
+                r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{}}}"#,
+            );
+            let uri = "file:///x.odsl";
+            let text = "user\n  id uuid -pk\n  email string -uniq\n";
+            let did_open = frame(
+                &serde_json::to_string(&serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "method": "textDocument/didOpen",
+                    "params": {
+                        "textDocument": {
+                            "uri": uri,
+                            "languageId": "odsl",
+                            "version": 1,
+                            "text": text,
+                        }
+                    }
+                }))
+                .unwrap(),
+            );
+            let exit = frame(r#"{"jsonrpc":"2.0","method":"exit","params":null}"#);
+            let input = format!("{init}{did_open}{exit}");
+
+            let out = std::sync::Arc::new(std::sync::Mutex::new(Vec::<u8>::new()));
+            let (main_loop, _client) =
+                MainLoop::new_server(|client| Router::from_language_server(Backend::new(client)));
+
+            let _ = main_loop
+                .run(
+                    futures::io::Cursor::new(input.into_bytes()),
+                    OutWriter(out.clone()),
+                )
+                .await;
+
+            let captured_bytes = out.lock().unwrap().clone();
+            let captured = String::from_utf8_lossy(&captured_bytes);
+            assert!(
+                captured.contains("publishDiagnostics"),
+                "expected a publishDiagnostics frame, got:\n{captured}"
+            );
+            assert!(
+                captured.contains("model-naming"),
+                "lint diagnostic must carry the stable rule id, got:\n{captured}"
+            );
         });
     }
 
