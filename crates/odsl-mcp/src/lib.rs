@@ -389,13 +389,7 @@ fn tool_migrate_preview(args: &Value) -> Value {
             },
             Err(e) => return json!({ "error": format!("reading current lockfile {p}: {e}") }),
         },
-        None => odsl_core::lockfile::Lockfile {
-            seeds: vec![],
-            version: 1,
-            checksum: String::new(),
-            models: vec![],
-            views: vec![],
-        },
+        None => odsl_core::lockfile::Lockfile::empty(),
     };
     let plan = match odsl_migrator::plan_migration(&current, &ast) {
         Ok(p) => p,
