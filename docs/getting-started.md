@@ -65,9 +65,11 @@ odsl build --target trpc --out generated/
 ## 5. Run a migration
 
 ```sh
-# Apply directly against a database
+# Diff the schema against odsl.lock and write the migration files
+odsl migrate create schema.odsl
+
+# Apply them directly against a database
 export DB_URL=postgres://localhost/myapp
-odsl migrate create schema.odsl --db-url $DB_URL
 odsl migrate up --db-url $DB_URL
 
 # Or verify the migration is correct on a throwaway DB first
