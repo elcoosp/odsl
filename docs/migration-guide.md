@@ -55,7 +55,7 @@ reverse-engineer a starting schema with `odsl pull --db-url <url>`.
 Once you have an `.odsl`, ODSL owns migrations for you:
 
 ```sh
-odsl migrate create schema.odsl --db-url $DB_URL   # writes a timestamped .sql / SeaORM module
+odsl migrate create schema.odsl                   # writes a timestamped .sql / SeaORM module
 odsl migrate up --db-url $DB_URL                  # applies and records the lockfile
 odsl migrate test --db-url sqlite:///test.db       # verify on a throwaway DB
 ```
