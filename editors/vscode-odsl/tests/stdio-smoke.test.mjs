@@ -15,7 +15,7 @@ function frame(json) {
   return Buffer.from(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
 }
 
-test('odsl lsp answers diagnostics, hover and formatting over real stdio', { skip: !bin && 'ODSL_BIN not set (build the odsl CLI first)' }, async () => {
+test('odsl lsp answers diagnostics (parse + lint), definition and formatting over real stdio', { skip: !bin && 'ODSL_BIN not set (build the odsl CLI first)' }, async () => {
   const child = spawn(bin, ['lsp'], { stdio: ['pipe', 'pipe', 'pipe'] });
   let stderr = '';
   child.stderr.on('data', (d) => (stderr += d));
@@ -93,14 +93,52 @@ test('odsl lsp answers diagnostics, hover and formatting over real stdio', { ski
     `diagnostic should name the unresolved reference, got: ${JSON.stringify(diag.params.diagnostics)}`,
   );
 
-  // Replace the buffer with a valid (messy) schema and ask for formatting.
+  // Replace the buffer with a valid schema that violates a lint rule
+  // (`user` is not PascalCase): the README promises lint errors in the
+  // editor squiggles, on the same pipeline `odsl lint` uses.
   send({
     jsonrpc: '2.0',
     method: 'textDocument/didChange',
     params: {
       textDocument: { uri, version: 2 },
       contentChanges: [
-        { text: 'User\n\n  id uuid -pk\n\n\n  email string -uniq\nPost\n  id uuid -pk\n' },
+        {
+          text:
+            '/// A registered account holder.\n' +
+            'user\n' +
+            '  id uuid -pk\n' +
+            '  created_at datetime -tz\n' +
+            '  updated_at datetime -tz\n',
+        },
+      ],
+    },
+  });
+  const lint = await waitFor(
+    (m) =>
+      m.method === 'textDocument/publishDiagnostics' &&
+      m.params.diagnostics.some((d) => d.code === 'model-naming'),
+    'lint publishDiagnostics carrying the model-naming rule id',
+  );
+  const lintDiag = lint.params.diagnostics.find((d) => d.code === 'model-naming');
+  assert.equal(lintDiag.source, 'odsl-lint', 'lint diagnostics carry the odsl-lint source');
+  assert.equal(lintDiag.severity, 2, 'model-naming defaults to warning severity');
+  assert.equal(lintDiag.range.start.line, 1, 'the squiggle sits on the offending model line');
+
+  // Fixing the name makes the schema lint-clean: diagnostics must be empty.
+  send({
+    jsonrpc: '2.0',
+    method: 'textDocument/didChange',
+    params: {
+      textDocument: { uri, version: 3 },
+      contentChanges: [
+        {
+          text:
+            '/// A registered account holder.\n' +
+            'User\n' +
+            '  id uuid -pk\n' +
+            '  created_at datetime -tz\n' +
+            '  updated_at datetime -tz\n',
+        },
       ],
     },
   });
@@ -110,24 +148,63 @@ test('odsl lsp answers diagnostics, hover and formatting over real stdio', { ski
   );
   assert.equal(clean.params.uri, uri);
 
+  // Go-to-definition: a `-relation` field in a second document must jump to
+  // the target model's declaration (README bullet 3).
+  const relUri = 'file:///rel-smoke.odsl';
+  send({
+    jsonrpc: '2.0',
+    method: 'textDocument/didOpen',
+    params: {
+      textDocument: {
+        uri: relUri,
+        languageId: 'odsl',
+        version: 1,
+        text:
+          'User\n  id uuid -pk\nPost\n  id uuid -pk\n  comments -relation Comment\nComment\n  id uuid -pk\n',
+      },
+    },
+  });
   send({
     jsonrpc: '2.0',
     id: 2,
+    method: 'textDocument/definition',
+    params: {
+      textDocument: { uri: relUri },
+      position: { line: 4, character: 12 },
+    },
+  });
+  const def = await waitFor((m) => m.id === 2, 'definition response');
+  assert.equal(
+    def.result.range.start.line,
+    5,
+    'goto-definition from `-relation Comment` lands on the Comment model',
+  );
+
+  send({
+    jsonrpc: '2.0',
+    id: 3,
     method: 'textDocument/formatting',
     params: {
       textDocument: { uri },
       options: { tabSize: 2, insertSpaces: true },
     },
   });
-  const fmt = await waitFor((m) => m.id === 2 && m.result, 'formatting response');
+  const fmt = await waitFor((m) => m.id === 3 && m.result, 'formatting response');
   assert.deepEqual(
     fmt.result[0].newText.split('\n'),
-    ['Post', '  id uuid -pk', '', 'User', '  id uuid -pk', '  email string -uniq', ''],
+    [
+      '/// A registered account holder.',
+      'User',
+      '  id uuid -pk',
+      '  created_at datetime -tz',
+      '  updated_at datetime -tz',
+      '',
+    ],
     'formatting must return the canonical odsl fmt layout',
   );
 
-  send({ jsonrpc: '2.0', id: 3, method: 'shutdown', params: null });
-  await waitFor((m) => m.id === 3, 'shutdown response');
+  send({ jsonrpc: '2.0', id: 4, method: 'shutdown', params: null });
+  await waitFor((m) => m.id === 4, 'shutdown response');
   send({ jsonrpc: '2.0', method: 'exit', params: null });
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('server did not exit')), 5_000);
