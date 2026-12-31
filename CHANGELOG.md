@@ -9,6 +9,20 @@ migration guide.
 ## [Unreleased]
 
 ### Added
+- **LSP lint diagnostics** — `odsl lsp` now runs the same lint engine as
+  `odsl lint` over every opened/changed document (after parse + validation
+  pass) and publishes each finding as a diagnostic: source `odsl-lint`, the
+  stable rule id (`missing-timestamps`, `model-naming`, …) as the diagnostic
+  `code`, the LSP severity matching the rule severity, and a range on the
+  offending declaration's line. A workspace `.odsl-lint.toml` discovered at
+  `initialize` (workspace folder root) overrides severities exactly like the
+  CLI resolves it, so editor squiggles and `odsl lint` agree.
+- **LSP go-to-definition for `-relation` / `-m2m` / `-through`** — jumping
+  from a field now covers every reference form: `author User.id` refs (as
+  before), `-relation Post` (stored as `relation:Post`), `-m2m Tag` (target
+  kept on the field) and the `-through Join` join model; a field pointing at
+  several models returns a full location list (relation target first, then
+  the join model).
 - **VS Code extension ↔ `odsl lsp` integration (roadmap Phase 3.x)** — the
   extension now spawns the real `odsl lsp` binary over stdio through
   `vscode-languageclient` (previously highlighting-only): diagnostics, hover
@@ -59,6 +73,12 @@ migration guide.
   README, plus DBML ERD output (`--format dbml`).
 
 ### Fixed
+- **Docs drift:** `adr/ADR-003.md` cited a non-existent `odsl migrate preview`
+  subcommand; the real command is `odsl migrate plan`. The migration guide and
+  getting-started guide passed `--db-url` to `odsl migrate create`, which clap
+  rejects (`create` diffs against `odsl.lock` and writes migration files
+  offline; only `migrate up` / `migrate test` take a database URL). Both now
+  show the real commands.
 - **Docs drift:** `docs/migration-guide.md` still said the Drizzle converter
   was "on the roadmap (Phase 3.5)"; `odsl convert --direction from-drizzle` /
   `to-drizzle` has been implemented since Phase 1.8. The guide now documents
@@ -107,12 +127,13 @@ migration guide.
   `odsl-core::naming`: `to_snake`, `to_snake_plural` and the newly added
   `to_pascal_case` (also re-exported by `odsl-codegen` for compatibility).
   Private duplicates in the SeaORM, MongoDB, TypeScript and tRPC renderers were
-  removed. `Lockfile::empty()` replaces six hand-rolled empty-lockfile
-  literals, and the CLI shares `load_project`, `confirm_destructive`,
-  `history_entries` and `new_runtime` helpers instead of repeating the
-  load/lockfile, destructive-guard, DB-history and runtime boilerplate. The
-  Drizzle renderer deliberately keeps its camelCase-aware `to_snake`
-  (documented). No behavioural changes.
+  removed. `Lockfile::empty()` replaces the hand-rolled empty-lockfile
+  literals — including the last one in the `odsl-mcp` `migrate_preview` tool —
+  and the CLI shares `load_project`, `confirm_destructive`, `history_entries`
+  and `new_runtime` helpers instead of repeating the load/lockfile,
+  destructive-guard, DB-history and runtime boilerplate. The Drizzle renderer
+  deliberately keeps its camelCase-aware `to_snake` (documented). No
+  behavioural changes.
 
 ## [0.1.0] - initial release
 - Core parser, validator, and codegen crates (SeaORM, Mongo, TypeScript, GraphQL,
