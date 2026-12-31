@@ -93,6 +93,8 @@ odsl build --watch                     # Rebuild on change
 odsl migrate plan                      # Print the migration plan
 odsl migrate create --out migrations   # Write timestamped .sql or --sea-orm Rust modules
 odsl migrate up --db-url postgres://localhost/app  # Apply to a live DB
+odsl migrate down --db-url postgres://localhost/app # Roll back to the deployed lockfile
+odsl migrate status                                 # Diff desired schema vs deployed lockfile
 odsl migrate test --db-url sqlite:///app.db        # Verify on a throwaway DB
 ```
 
@@ -109,6 +111,10 @@ odsl pull --db-url postgres://localhost/app
 odsl lint schema.odsl
 odsl fmt schema.odsl
 odsl erd schema.odsl --format mermaid
+
+# Project health check: schema, lockfile, drift, optional live DB checksum
+odsl doctor schema.odsl
+odsl doctor schema.odsl --db-url postgres://localhost/app
 
 # Editor & AI agent integrations
 odsl lsp
